@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catch the Stars - HTML Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        #stats {
+            display: flex;
+            justify-content: space-around;
+            margin: 15px 0;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+
+        #score {
+            color: #4CAF50;
+        }
+
+        #lives {
+            color: #f44336;
+        }
+
+        #level {
+            color: #2196F3;
+        }
+
+        canvas {
+            border: 3px solid #667eea;
+            border-radius: 10px;
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
+            display: block;
+            margin: 20px auto;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        #controls {
+            margin-top: 20px;
+            color: #555;
+        }
+
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1em;
+            border-radius: 25px;
+            cursor: pointer;
+            margin: 10px;
+            transition: transform 0.2s, box-shadow 0.2s;
+            font-weight: bold;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        #gameOver {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            text-align: center;
+        }
+
+        #gameOver h2 {
+            color: #667eea;
+            font-size: 2.5em;
+            margin-bottom: 20px;
+        }
+
+        #gameOver p {
+            font-size: 1.3em;
+            margin: 10px 0;
+            color: #555;
+        }
+
+        .instruction {
+            font-size: 0.9em;
+            color: #777;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <h1>⭐ Catch the Stars ⭐</h1>
+        <div id="stats">
+            <div id="score">Score: <span id="scoreValue">0</span></div>
+            <div id="level">Level: <span id="levelValue">1</span></div>
+            <div id="lives">Lives: <span id="livesValue">3</span></div>
+        </div>
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div id="controls">
+            <p class="instruction">🎮 Use Arrow Keys or A/D to move • Catch ⭐ stars • Avoid 💣 bombs!</p>
+            <button id="startBtn" onclick="startGame()">Start Game</button>
+            <button onclick="pauseGame()">Pause</button>
+        </div>
+    </div>
+
+    <div id="gameOver">
+        <h2>Game Over!</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <p>Level Reached: <span id="finalLevel">1</span></p>
+        <button onclick="restartGame()">Play Again</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game variables
+        let gameRunning = false;
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let gameSpeed = 2;
+        let fallingObjects = [];
+        let lastSpawnTime = 0;
+        let spawnInterval = 1000;
+
+        // Player (basket)
+        const player = {
+            x: canvas.width / 2 - 50,
+            y: canvas.height - 80,
+            width: 100,
+            height: 60,
+            speed: 7,
+            dx: 0
+        };
+
+        // Keyboard controls
+        const keys = {};
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Falling object class
+        class FallingObject {
+            constructor(type) {
+                this.type = type; // 'star' or 'bomb'
+                this.x = Math.random() * (canvas.width - 40);
+                this.y = -40;
+                this.size = 30;
+                this.speed = gameSpeed + Math.random() * 2;
+                this.rotation = 0;
+            }
+
+            update() {
+                this.y += this.speed;
+                this.rotation += 0.1;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.size / 2, this.y + this.size / 2);
+                ctx.rotate(this.rotation);
+
+                if (this.type === 'star') {
+                    // Draw star
+                    this.drawStar();
+                } else {
+                    // Draw bomb
+                    this.drawBomb();
+                }
+
+                ctx.restore();
+            }
+
+            drawStar() {
+                ctx.fillStyle = '#FFD700';
+                ctx.strokeStyle = '#FFA500';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+
+                for (let i = 0; i < 5; i++) {
+                    const angle = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+                    const x = Math.cos(angle) * this.size / 2;
+                    const y = Math.sin(angle) * this.size / 2;
+
+                    if (i === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                }
+
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            drawBomb() {
+                // Bomb body
+                ctx.fillStyle = '#2c3e50';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Fuse
+                ctx.strokeStyle = '#8B4513';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(0, -this.size / 2);
+                ctx.lineTo(5, -this.size / 2 - 10);
+                ctx.stroke();
+
+                // Spark
+                ctx.fillStyle = '#FF4500';
+                ctx.beginPath();
+                ctx.arc(5, -this.size / 2 - 10, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            isOffScreen() {
+                return this.y > canvas.height;
+            }
+
+            checkCollision(player) {
+                return this.x < player.x + player.width &&
+                       this.x + this.size > player.x &&
+                       this.y < player.y + player.height &&
+                       this.y + this.size > player.y;
+            }
+        }
+
+        function drawPlayer() {
+            // Basket body
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(player.x, player.y + 20, player.width, player.height - 20);
+
+            // Basket rim
+            ctx.strokeStyle = '#654321';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(player.x, player.y + 20);
+            ctx.lineTo(player.x + 10, player.y);
+            ctx.lineTo(player.x + player.width - 10, player.y);
+            ctx.lineTo(player.x + player.width, player.y + 20);
+            ctx.stroke();
+
+            // Basket weave pattern
+            ctx.strokeStyle = '#D2691E';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < player.width; i += 15) {
+                ctx.beginPath();
+                ctx.moveTo(player.x + i, player.y + 20);
+                ctx.lineTo(player.x + i, player.y + player.height);
+                ctx.stroke();
+            }
+        }
+
+        function updatePlayer() {
+            player.dx = 0;
+
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                player.dx = -player.speed;
+            }
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                player.dx = player.speed;
+            }
+
+            player.x += player.dx;
+
+            // Boundaries
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) {
+                player.x = canvas.width - player.width;
+            }
+        }
+
+        function spawnObject() {
+            // 70% chance for star, 30% for bomb
+            const type = Math.random() < 0.7 ? 'star' : 'bomb';
+            fallingObjects.push(new FallingObject(type));
+        }
+
+        function updateGame() {
+            // Spawn objects
+            const currentTime = Date.now();
+            if (currentTime - lastSpawnTime > spawnInterval) {
+                spawnObject();
+                lastSpawnTime = currentTime;
+            }
+
+            // Update player
+            updatePlayer();
+
+            // Update falling objects
+            for (let i = fallingObjects.length - 1; i >= 0; i--) {
+                fallingObjects[i].update();
+
+                // Check collision
+                if (fallingObjects[i].checkCollision(player)) {
+                    if (fallingObjects[i].type === 'star') {
+                        score += 10;
+                        updateScore();
+                    } else {
+                        lives--;
+                        updateLives();
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                    fallingObjects.splice(i, 1);
+                    continue;
+                }
+
+                // Remove off-screen objects
+                if (fallingObjects[i].isOffScreen()) {
+                    if (fallingObjects[i].type === 'star') {
+                        lives--;
+                        updateLives();
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                    fallingObjects.splice(i, 1);
+                }
+            }
+
+            // Level progression
+            if (score > 0 && score % 100 === 0 && score / 100 === level) {
+                levelUp();
+            }
+        }
+
+        function drawGame() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw starry background
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+            for (let i = 0; i < 50; i++) {
+                const x = (i * 137.5) % canvas.width;
+                const y = (i * 197.3) % canvas.height;
+                ctx.beginPath();
+                ctx.arc(x, y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Draw falling objects
+            fallingObjects.forEach(obj => obj.draw());
+
+            // Draw player
+            drawPlayer();
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            updateGame();
+            drawGame();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            if (!gameRunning) {
+                gameRunning = true;
+                lastSpawnTime = Date.now();
+                document.getElementById('startBtn').textContent = 'Resume';
+                gameLoop();
+            }
+        }
+
+        function pauseGame() {
+            gameRunning = false;
+        }
+
+        function endGame() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalLevel').textContent = level;
+            document.getElementById('gameOver').style.display = 'block';
+        }
+
+        function restartGame() {
+            score = 0;
+            lives = 3;
+            level = 1;
+            gameSpeed = 2;
+            fallingObjects = [];
+            player.x = canvas.width / 2 - 50;
+
+            updateScore();
+            updateLives();
+            updateLevel();
+
+            document.getElementById('gameOver').style.display = 'none';
+            document.getElementById('startBtn').textContent = 'Start Game';
+        }
+
+        function levelUp() {
+            level++;
+            gameSpeed += 0.5;
+            spawnInterval = Math.max(500, spawnInterval - 100);
+            updateLevel();
+        }
+
+        function updateScore() {
+            document.getElementById('scoreValue').textContent = score;
+        }
+
+        function updateLives() {
+            document.getElementById('livesValue').textContent = lives;
+        }
+
+        function updateLevel() {
+            document.getElementById('levelValue').textContent = level;
+        }
+
+        // Initial draw
+        drawGame();
+    </script>
+</body>
+</html>
